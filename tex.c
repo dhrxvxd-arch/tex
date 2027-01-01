@@ -33,7 +33,7 @@ static const char* font      = "Iosevka Nerd Font";
 static const int   font_size = 18;
 static const int   padding_x = 10;
 static const int   padding_y = 10;
-static const int   tabstop   = 4;
+static const int   tabstop   = 2;
 
 static inline u8 _parse_hex_pair(const char* str, int offset) {
   if (str == NULL)
