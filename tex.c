@@ -27,7 +27,6 @@ static const char* colors[] = {
   [BG] = "#1d2021",
   [FG] = "#e0def4"
 };
-static const float opacity   = 0.9f;
 static const int   font_size = 18;
 static const int   padding_x = 10;
 static const int   padding_y = 10;
@@ -700,9 +699,6 @@ static void tex_window_init(struct state_T* state) {
     SDL_Quit();
     exit(EXIT_FAILURE);
   }
-
-  if (SDL_SetWindowOpacity(state->window, opacity) < 0)
-    fprintf(stderr, "tex: cannot set window opacity: %s\n", SDL_GetError());
 
   if (TTF_Init() < 0) {
     fprintf(stderr, "tex: cannot initialize SDL_ttf: %s\n", TTF_GetError());
