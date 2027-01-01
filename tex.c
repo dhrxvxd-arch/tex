@@ -1229,6 +1229,14 @@ static void tex_input_handle(struct state_T* state, const SDL_Event* event) {
             break;
           case SDLK_d: core->pending_delete = true; core->count = count; break;
           case SDLK_u: break;
+          case SDLK_g:
+            if (event->key.keysym.mod & KMOD_SHIFT) {
+              core->cur_pos = buffer->size;
+              tex_normal_clamp(core);
+              break;
+            }
+            core->cur_pos = 0;
+            break;
           default: break;
         }
       }
@@ -1419,4 +1427,3 @@ int main(int argc, const char** argv) {
 
   return EXIT_SUCCESS;
 }
-
