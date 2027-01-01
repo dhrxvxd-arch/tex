@@ -59,7 +59,7 @@ static int tex(struct Arg *arg) {
     "-o " BIN_NAME " tex.c "
     "-Wall -Wextra -Wpedantic "
     "-std=c23 "
-    "$(/usr/bin/pkg-config --cflags --libs sdl2 SDL2_ttf)";
+    "$(/usr/bin/pkg-config --cflags --libs sdl2 SDL2_ttf fontconfig)";
 
   return run(command);
 }

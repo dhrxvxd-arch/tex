@@ -2,6 +2,8 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
 
+#include <fontconfig/fontconfig.h>
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,6 +29,7 @@ static const char* colors[] = {
   [BG] = "#1d2021",
   [FG] = "#e0def4"
 };
+static const char* font      = "Iosevka Nerd Font";
 static const int   font_size = 18;
 static const int   padding_x = 10;
 static const int   padding_y = 10;
@@ -109,6 +112,8 @@ static size_t utf8_next(const struct str8* string, size_t pos);
 static size_t utf8_prev(const struct str8* string, size_t pos);
 static size_t utf8_count(const struct str8* string, size_t start, size_t end);
 static size_t utf8_advance(const struct str8* string, size_t pos, size_t count);
+
+static char* font_resolve(const char* family);
 
 static void editor_core_init(struct editor_core_T* core);
 static void editor_core_dest(struct editor_core_T* core);
@@ -304,6 +309,40 @@ static bool string8_insert_bytes(
 static void string8_dest(struct str8* string) {
   free(string->data);
   *string = (struct str8){0};
+}
+
+static char* font_resolve(const char* family) {
+  if (family == NULL || family[0] == '\0')
+    return NULL;
+
+  FcPattern* pattern = FcNameParse((const FcChar8*)family);
+
+  if (!pattern)
+    return NULL;
+
+  FcConfigSubstitute(NULL, pattern, FcMatchPattern);
+  FcDefaultSubstitute(pattern);
+
+  FcResult result;
+  FcPattern *match = FcFontMatch(NULL, pattern, &result);
+
+  FcPatternDestroy(pattern);
+
+  if (!match)
+    return NULL;
+
+  FcChar8 *file = NULL;
+
+  if (FcPatternGetString(match, FC_FILE, 0, &file) != FcResultMatch) {
+    FcPatternDestroy(match);
+    return NULL;
+  }
+
+  char *path = strdup((const char *)file);
+
+  FcPatternDestroy(match);
+
+  return path;
 }
 
 static size_t utf8_next(const struct str8* string, size_t pos) {
@@ -707,13 +746,32 @@ static void tex_window_init(struct state_T* state) {
     exit(EXIT_FAILURE);
   }
 
-  state->font = TTF_OpenFont(
-    "IosevkaNerdFont-Regular.ttf",
-    font_size
-  );
+  if (!FcInit()) {
+    fprintf(stderr, "tex: cannot initialize Fontconfig\\n");
+    TTF_Quit();
+    SDL_DestroyWindow(state->window);
+    SDL_Quit();
+    exit(EXIT_FAILURE);
+  }
+
+  char* font_path = font_resolve(font);
+
+  if (font_path == NULL) {
+    fprintf(stderr, "tex: cannot resolve font family '%s'\\n", font);
+    FcFini();
+    TTF_Quit();
+    SDL_DestroyWindow(state->window);
+    SDL_Quit();
+    exit(EXIT_FAILURE);
+  }
+
+  state->font = TTF_OpenFont(font_path, font_size);
+  free(font_path);
 
   if (state->font == NULL) {
-    fprintf(stderr, "tex: cannot load font: %s\n", TTF_GetError());
+    fprintf(stderr, "tex: cannot load font '%s': %s\\n",
+            font, TTF_GetError());
+    FcFini();
     TTF_Quit();
     SDL_DestroyWindow(state->window);
     SDL_Quit();
@@ -1401,6 +1459,7 @@ static void tex_window_dest(struct state_T* state) {
     TTF_CloseFont(state->font);
 
   TTF_Quit();
+  FcFini();
   SDL_Quit();
 }
 
