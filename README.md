@@ -10,10 +10,10 @@ A small text editor written in C.
 - GCC
 - pkgconf
 
-On Arch Linux:
+On Arch BTW:
 
 ```sh
-sudo pacman -S sdl2 sdl2_ttf fontconfig gcc pkgconf
+sudo pacman -S sdl2 sdl2_ttf fontconfig gcc pkgconf --needed
 ```
 
 ## Build
