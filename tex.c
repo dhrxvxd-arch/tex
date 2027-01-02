@@ -4,6 +4,10 @@
 
 #include <fontconfig/fontconfig.h>
 
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,27 +17,27 @@
 typedef uint8_t u8;
 
 #define COLOR(hex) \
-  _parse_hex_pair(hex, 0), \
-  _parse_hex_pair(hex, 2), \
-  _parse_hex_pair(hex, 4)
+_parse_hex_pair(hex, 0), \
+_parse_hex_pair(hex, 2), \
+_parse_hex_pair(hex, 4)
 
 static const char* version  = "Tex version: v0.1.0\n";
 static const char* help     = "Tex:\n\t"
-                              "--help|-h\t\t\tHelp\n\t"
-                              "--version|-v\t\t\tVersion\n\t"
-                              "[filename]\t\t\tOpen file\n";
+  "--help|-h\t\t\tHelp\n\t"
+  "--version|-v\t\t\tVersion\n\t"
+  "[filename]\t\t\tOpen file\n";
 
 #define BG 1
 #define FG 2
-static const char* colors[] = {
+static char colors[][8] = {
   [BG] = "#1d2021",
   [FG] = "#e0def4"
 };
-static const char* font      = "Iosevka Nerd Font";
-static const int   font_size = 18;
-static const int   padding_x = 10;
-static const int   padding_y = 10;
-static const int   tabstop   = 2;
+static char font[128] = "Iosevka Nerd Font";
+static int font_size = 18;
+static int padding_x = 10;
+static int padding_y = 10;
+static int tabstop = 2;
 
 static inline u8 _parse_hex_pair(const char* str, int offset) {
   if (str == NULL)
@@ -44,6 +48,158 @@ static inline u8 _parse_hex_pair(const char* str, int offset) {
 
   char hex[3] = { str[offset], str[offset + 1], '\0' };
   return (u8)strtol(hex, NULL, 16);
+}
+
+static bool tex_config_color_valid(const char* value) {
+  if (value == NULL)
+    return false;
+
+  if (value[0] == '#')
+    value++;
+
+  if (strlen(value) != 6)
+    return false;
+
+  for (size_t i = 0; i < 6; i++) {
+    char c = value[i];
+
+    if (!((c >= '0' && c <= '9') ||
+      (c >= 'a' && c <= 'f') ||
+      (c >= 'A' && c <= 'F')))
+      return false;
+  }
+
+  return true;
+}
+
+static void tex_config_load(void) {
+  const char* home = getenv("HOME");
+
+  if (home == NULL || home[0] == '\0')
+    return;
+
+  char path[4096];
+  int written = snprintf(path, sizeof(path),
+                         "%s/.config/tex/init.lua", home);
+
+  if (written < 0 || (size_t)written >= sizeof(path)) {
+    fprintf(stderr, "tex: config path is too long\n");
+    return;
+  }
+
+  FILE* file = fopen(path, "r");
+
+  if (file == NULL)
+    return;
+
+  if (fclose(file) != 0) {
+    fprintf(stderr, "tex: cannot close config file '%s'\n", path);
+    return;
+  }
+
+  lua_State* lua = luaL_newstate();
+
+  if (lua == NULL) {
+    fprintf(stderr, "tex: cannot create Lua state\n");
+    return;
+  }
+
+  luaL_openlibs(lua);
+
+  if (luaL_dofile(lua, path) != LUA_OK) {
+    const char* error = lua_tostring(lua, -1);
+    fprintf(stderr, "tex: config: %s\n",
+            error != NULL ? error : "unknown Lua error");
+    lua_close(lua);
+    return;
+  }
+
+  lua_getglobal(lua, "editor");
+
+  if (!lua_istable(lua, -1)) {
+    fprintf(stderr, "tex: config: expected an 'editor' table\n");
+    lua_close(lua);
+    return;
+  }
+
+  lua_getfield(lua, -1, "font");
+  if (lua_isstring(lua, -1)) {
+    const char* value = lua_tostring(lua, -1);
+
+    if (value != NULL && value[0] != '\0')
+      snprintf(font, sizeof(font), "%s", value);
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "font_size");
+  if (lua_isinteger(lua, -1)) {
+    lua_Integer value = lua_tointeger(lua, -1);
+
+    if (value >= 1 && value <= 256)
+      font_size = (int)value;
+    else
+      fprintf(stderr, "tex: config: font_size must be between 1 and 256\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "padding_x");
+  if (lua_isinteger(lua, -1)) {
+    lua_Integer value = lua_tointeger(lua, -1);
+
+    if (value >= 0 && value <= 256)
+      padding_x = (int)value;
+    else
+      fprintf(stderr, "tex: config: padding_x must be between 0 and 256\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "padding_y");
+  if (lua_isinteger(lua, -1)) {
+    lua_Integer value = lua_tointeger(lua, -1);
+
+    if (value >= 0 && value <= 256)
+      padding_y = (int)value;
+    else
+      fprintf(stderr, "tex: config: padding_y must be between 0 and 256\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "tabstop");
+  if (lua_isinteger(lua, -1)) {
+    lua_Integer value = lua_tointeger(lua, -1);
+
+    if (value >= 1 && value <= 16)
+      tabstop = (int)value;
+    else
+      fprintf(stderr, "tex: config: tabstop must be between 1 and 16\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "background");
+  if (lua_isstring(lua, -1)) {
+    const char* value = lua_tostring(lua, -1);
+
+    if (tex_config_color_valid(value))
+      snprintf(colors[BG], sizeof(colors[BG]), "#%.6s",
+               value[0] == '#' ? value + 1 : value);
+    else
+      fprintf(stderr, "tex: config: invalid background color\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_getfield(lua, -1, "foreground");
+  if (lua_isstring(lua, -1)) {
+    const char* value = lua_tostring(lua, -1);
+
+    if (tex_config_color_valid(value))
+      snprintf(colors[FG], sizeof(colors[FG]), "#%.6s",
+               value[0] == '#' ? value + 1 : value);
+    else
+      fprintf(stderr, "tex: config: invalid foreground color\n");
+  }
+  lua_pop(lua, 1);
+
+  lua_close(lua);
 }
 
 static inline const char* _parse_cmd_args(int argc, const char** argv) {
@@ -179,7 +335,7 @@ static void tex_file_draw(struct state_T* state) {
 
   size_t file_size = (size_t)end;
   if (file_size > SIZE_MAX - 1 ||
-      !string8_reserve(&state->core->buffer, file_size + 1)) {
+    !string8_reserve(&state->core->buffer, file_size + 1)) {
     fprintf(stderr, "tex: cannot allocate buffer for '%s'\n", state->filename);
     fclose(fp);
     exit(EXIT_FAILURE);
@@ -211,7 +367,7 @@ static bool tex_file_save(struct state_T* state, const char* filename) {
   FILE* fp = fopen(filename, "wb");
   if (fp == NULL) {
     snprintf(core->message, sizeof(core->message),
-      "E212: Cannot open '%s' for writing", filename);
+             "E212: Cannot open '%s' for writing", filename);
     return false;
   }
 
@@ -221,12 +377,12 @@ static bool tex_file_save(struct state_T* state, const char* filename) {
 
   if (!ok) {
     snprintf(core->message, sizeof(core->message),
-      "E514: Write error on '%s'", filename);
+             "E514: Write error on '%s'", filename);
     return false;
   }
 
   snprintf(core->message, sizeof(core->message),
-    "\"%s\" %zuB written", filename, buffer->size);
+           "\"%s\" %zuB written", filename, buffer->size);
   return true;
 }
 
@@ -615,7 +771,7 @@ static void tex_cursor_draw(struct state_T* state) {
   size_t visible = tex_visible_rows(state);
 
   if (row < state->row_offset ||
-      row - state->row_offset >= visible)
+    row - state->row_offset >= visible)
     return;
 
   int x = padding_x + tex_cursor_x(state) - (int)state->col_offset;
@@ -626,7 +782,7 @@ static void tex_cursor_draw(struct state_T* state) {
   SDL_GetRendererOutputSize(state->renderer, &window_w, &window_h);
 
   if (x < padding_x || x >= window_w - padding_x ||
-      y >= window_h - padding_y)
+    y >= window_h - padding_y)
     return;
 
   int h = TTF_FontLineSkip(state->font);
@@ -798,8 +954,8 @@ static void tex_window_init(struct state_T* state) {
 
 static bool tex_is_space(const struct str8* buffer, size_t pos) {
   return pos >= buffer->size || buffer->data[pos] == '\n' ||
-    buffer->data[pos] == '\t' || buffer->data[pos] == ' ' ||
-    buffer->data[pos] == '\r';
+  buffer->data[pos] == '\t' || buffer->data[pos] == ' ' ||
+  buffer->data[pos] == '\r';
 }
 
 static bool tex_is_word(const struct str8* buffer, size_t pos) {
@@ -807,7 +963,7 @@ static bool tex_is_word(const struct str8* buffer, size_t pos) {
     return false;
   u8 c = buffer->data[pos];
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-    (c >= '0' && c <= '9') || c == '_';
+  (c >= '0' && c <= '9') || c == '_';
 }
 
 static size_t tex_normal_limit(const struct str8* buffer, size_t pos) {
@@ -1048,14 +1204,14 @@ static void tex_command_execute(struct state_T* state) {
   } else if (!strcmp(cmd, "q") || !strcmp(cmd, "quit")) {
     if (core->modified)
       snprintf(core->message, sizeof(core->message),
-        "E37: No write since last change (add ! to override)");
+               "E37: No write since last change (add ! to override)");
     else
       state->running = false;
   } else if (!strcmp(cmd, "q!")) {
     state->running = false;
   } else {
     snprintf(core->message, sizeof(core->message),
-      "E492: Not an editor command: %s", cmd);
+             "E492: Not an editor command: %s", cmd);
   }
 }
 
@@ -1256,7 +1412,7 @@ static void tex_input_handle(struct state_T* state, const SDL_Event* event) {
             if (event->key.keysym.mod & KMOD_SHIFT) {
               core->cur_pos = tex_line_start(buffer, core->cur_pos);
               while (core->cur_pos < tex_line_end(buffer, core->cur_pos) &&
-                     (buffer->data[core->cur_pos] == ' ' || buffer->data[core->cur_pos] == '\t'))
+                (buffer->data[core->cur_pos] == ' ' || buffer->data[core->cur_pos] == '\t'))
                 core->cur_pos++;
             }
             core->mode = MODE_INSERT;
@@ -1464,6 +1620,8 @@ static void tex_window_dest(struct state_T* state) {
 }
 
 int main(int argc, const char** argv) {
+  tex_config_load();
+
   struct editor_core_T core;
   editor_core_init(&core);
 
@@ -1486,3 +1644,4 @@ int main(int argc, const char** argv) {
 
   return EXIT_SUCCESS;
 }
+
